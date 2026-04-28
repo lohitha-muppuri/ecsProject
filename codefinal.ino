@@ -75,6 +75,7 @@ const char* WIFI_PASSWORD = "ramyamokh";
 
 int maxCapacity = 20;
 #define GATE_MOVE_TIME    700    // ms to block entry IR after gate command
+#define GATE_SWAP_INTERVAL 60000 // ms between gate alternates during a long busy session
 
 // ==================== IR SENSOR TIMING ====================
 //
@@ -165,6 +166,8 @@ bool capacityLocked       = false;
 
 enum FlowState { FLOW_BOTH, FLOW_SINGLE, FLOW_FULL };
 FlowState currentFlowState = FLOW_BOTH;
+
+unsigned long lastGateSwapTime = 0;
 
 // Gate movement lock
 bool          gateMoving      = false;
@@ -285,6 +288,7 @@ void updateGateLogic(bool forceApply = false) {
      stateChanged = true;
      if (newState == FLOW_SINGLE) {
         activeEntryGate = (activeEntryGate == 1) ? 2 : 1;
+        lastGateSwapTime = millis();
         Serial.printf("[GATE] Entered Single-Gate mode. Active: E%d\n", activeEntryGate);
      } else if (newState == FLOW_FULL) {
         Serial.println("[GATE] Entered Full-Capacity mode.");
@@ -306,16 +310,19 @@ void updateGateLogic(bool forceApply = false) {
 
 void applyServoStates() {
   if (currentOverride == OVERRIDE_OPEN) {
+    gatesOpen = true;
     writeServo(servoE1L, SERVO_LEFT_OPEN,  "E1-Left");
     writeServo(servoE1R, SERVO_RIGHT_OPEN, "E1-Right");
     writeServo(servoE2L, SERVO_LEFT_OPEN,  "E2-Left");
     writeServo(servoE2R, SERVO_RIGHT_OPEN, "E2-Right");
   } else if (currentOverride == OVERRIDE_CLOSE || capacityLocked) {
+    gatesOpen = false;
     writeServo(servoE1L, SERVO_LEFT_CLOSED,  "E1-Left");
     writeServo(servoE1R, SERVO_RIGHT_CLOSED, "E1-Right");
     writeServo(servoE2L, SERVO_LEFT_CLOSED,  "E2-Left");
     writeServo(servoE2R, SERVO_RIGHT_CLOSED, "E2-Right");
   } else {
+    gatesOpen = true;
     if (currentFlowState == FLOW_BOTH) {
       writeServo(servoE1L, SERVO_LEFT_OPEN,  "E1-Left");
       writeServo(servoE1R, SERVO_RIGHT_OPEN, "E1-Right");
@@ -333,6 +340,20 @@ void applyServoStates() {
         writeServo(servoE2L, SERVO_LEFT_OPEN,   "E2-Left");
         writeServo(servoE2R, SERVO_RIGHT_OPEN,  "E2-Right");
       }
+    }
+  }
+}
+
+void handleTimeBasedSwap() {
+  if (currentFlowState == FLOW_SINGLE && !capacityLocked && currentOverride == OVERRIDE_NONE) {
+    if (millis() - lastGateSwapTime > GATE_SWAP_INTERVAL) {
+      lastGateSwapTime = millis();
+      activeEntryGate = (activeEntryGate == 1) ? 2 : 1;
+      Serial.printf("[GATE] Time-based swap -> Active lane is now E%d\n", activeEntryGate);
+      
+      gateMoving = true;
+      gateMovingUntil = millis() + GATE_MOVE_TIME;
+      applyServoStates();
     }
   }
 }
@@ -943,13 +964,7 @@ void handleGateControl() {
     currentOverride = OVERRIDE_NONE;
     addLog('O', 0);
     recalcTotal();
-    if (totalCount >= MAX_CAPACITY) {
-      capacityLocked = true;
-      forceCloseGates();
-    } else {
-      capacityLocked = false;
-      forceOpenGates();
-    }
+    updateGateLogic(true);
     Serial.println("[HTTP] clear-override — resuming normal automation.");
     server.send(200, "application/json", "{\"ok\":true,\"override_state\":0}");
 
@@ -1089,18 +1104,8 @@ void setup() {
   gasLowSince  = 0;
   Serial.printf("[GAS] Warmup — ignoring sensor for %d ms.\n", GAS_WARMUP_MS);
 
-  // Initial gate state
-  // IMPORTANT: Do NOT pre-set gatesOpen here — let forceOpenGates/forceCloseGates do it.
-  // Pre-setting it would cause the guard checks inside those functions to short-circuit
-  // and the servos would never physically move on boot.
-  if (totalCount >= MAX_CAPACITY) {
-    capacityLocked = true;
-    forceCloseGates();   // This sets gatesOpen = false internally
-    Serial.println("[BOOT] At capacity — gates CLOSED.");
-  } else {
-    forceOpenGates();    // This sets gatesOpen = true internally
-    Serial.println("[BOOT] Capacity available — gates OPEN.");
-  }
+  // Initial gate logic evaluation
+  updateGateLogic(true);
 
   // WiFi
   display.clearDisplay();
@@ -1152,6 +1157,7 @@ void loop() {
 
   checkGasSensor();      // Always first — highest priority
   checkSensors();        // Skipped when gasAlertActive
+  handleTimeBasedSwap(); // Active gate alternation
 
   updateStatusLEDs();
   updateOLED();

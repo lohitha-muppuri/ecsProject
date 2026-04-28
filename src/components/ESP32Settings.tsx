@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Wifi, WifiOff, Settings, X, CheckCircle, AlertCircle } from "lucide-react";
-import { getESP32Ip, setESP32Ip, sendSetCount } from "@/lib/esp32Api";
+import { getESP32Ip, setESP32Ip, sendSetMaxCapacity } from "@/lib/esp32Api";
 import { toast } from "sonner";
 
 interface ESP32SettingsProps {
@@ -14,8 +14,8 @@ const ESP32Settings = ({ connected, onConnectionChange }: ESP32SettingsProps) =>
   const [ip, setIp] = useState(getESP32Ip());
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<"ok" | "fail" | null>(null);
-  const [manualCount, setManualCount] = useState("");
-  const [settingCount, setSettingCount] = useState(false);
+  const [manualCap, setManualCap] = useState("");
+  const [settingCap, setSettingCap] = useState(false);
 
   const handleSave = () => {
     setESP32Ip(ip);
@@ -31,21 +31,21 @@ const ESP32Settings = ({ connected, onConnectionChange }: ESP32SettingsProps) =>
     setOpen(false);
   };
 
-  const handleSetCount = async () => {
-    const num = parseInt(manualCount);
-    if (isNaN(num) || num < 0) {
-      toast.error("Invalid count");
+  const handleSetCap = async () => {
+    const num = parseInt(manualCap);
+    if (isNaN(num) || num < 1) {
+      toast.error("Invalid capacity");
       return;
     }
-    setSettingCount(true);
+    setSettingCap(true);
     try {
-      await sendSetCount(num);
-      toast.success("Count updated on hardware");
-      setManualCount("");
+      await sendSetMaxCapacity(num);
+      toast.success("Max capacity updated on hardware");
+      setManualCap("");
     } catch {
-      toast.error("Failed to set count");
+      toast.error("Failed to update capacity");
     }
-    setSettingCount(false);
+    setSettingCap(false);
   };
 
   const handleTest = async () => {
@@ -156,23 +156,23 @@ const ESP32Settings = ({ connected, onConnectionChange }: ESP32SettingsProps) =>
                     
                     <div className="pt-4 mt-2 border-t border-border">
                       <label className="text-xs font-mono text-muted-foreground mb-1.5 block">
-                        Override Hardware Count
+                        Set Hardware Max Capacity
                       </label>
                       <div className="flex gap-2">
                         <input
                           type="number"
-                          value={manualCount}
-                          onChange={(e) => setManualCount(e.target.value)}
-                          placeholder="New total count..."
-                          min="0"
+                          value={manualCap}
+                          onChange={(e) => setManualCap(e.target.value)}
+                          placeholder="Max capacity..."
+                          min="1"
                           className="flex-1 px-3 py-2 bg-muted border border-border rounded-md font-mono text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
                         />
                         <button
-                          onClick={handleSetCount}
-                          disabled={!manualCount || settingCount}
+                          onClick={handleSetCap}
+                          disabled={!manualCap || settingCap}
                           className="px-4 py-2 rounded-md bg-gate-open/15 border border-gate-open/30 text-gate-open font-mono font-semibold text-xs tracking-wider uppercase hover:bg-gate-open/25 transition-colors disabled:opacity-40"
                         >
-                          {settingCount ? "..." : "Set"}
+                          {settingCap ? "..." : "Set"}
                         </button>
                       </div>
                     </div>

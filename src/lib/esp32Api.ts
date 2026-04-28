@@ -57,11 +57,11 @@ export async function sendGateAction(
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
-export async function sendSetCount(count: number): Promise<void> {
+export async function sendSetMaxCapacity(capacity: number): Promise<void> {
   const res = await fetch(`${baseUrl()}/api/gate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "set-count", count }),
+    body: JSON.stringify({ action: "set-max-capacity", capacity }),
     signal: AbortSignal.timeout(3000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
